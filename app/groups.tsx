@@ -1,44 +1,159 @@
 import GroupCard from '@/components/card';
 import { faPlus } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router'; // ✅ use expo-router import
+import * as SecureStore from 'expo-secure-store';
+import { useEffect, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Footer from "../components/footer";
 
-export default function Index() {
-  const [groupData, setGroupData] = useState([
-    { id: '1', title: 'Social Media', count: 12 },
-    { id: '2', title: 'Work', count: 8 },
-    { id: '3', title: 'Personal', count: 5 },
-    { id: '4', title: 'Finance', count: 10 },
-    { id: '5', title: 'Shopping', count: 7 },
-  ]);
-
-  // ✅ Add new group only when pressing the button
-  const handleAddGroup = () => {
-    setGroupData(prev => [
-      ...prev,
-      { id: String(prev.length + 1), title: 'Gaming', count: 0 },
-    ]);
+export function useGroupData() {
+  type Credential = {
+    id: string;
+    platform: string;
+    username: string;
+    password: string;
   };
 
+  type Group = {
+    id: string;
+    title: string;
+    credentials: Credential[];
+  };
+
+  const [groupData, setGroupData] = useState<Group[]>([]);
+
+  // Load groups from SecureStore on startup
+  useEffect(() => {
+    (async () => {
+      const stored = await SecureStore.getItemAsync("groups");
+      if (stored) {
+        setGroupData(JSON.parse(stored));
+      } else {
+        // optional: preload defaults if nothing saved yet
+        setGroupData([
+          { id: "1", title: "Social Media", credentials: [] },
+          { id: "2", title: "Work", credentials: [] },
+        ]);
+      }
+    })();
+  }, []);
+
+  // Helper to persist changes
+  const saveGroups = async (groups: Group[]) => {
+    setGroupData(groups);
+    await SecureStore.setItemAsync("groups", JSON.stringify(groups));
+  };
+
+  const addGroup = (title: string) => {
+    const newGroup: Group = {
+      id: Date.now().toString(),
+      title,
+      credentials: []
+    };
+    saveGroups([newGroup, ...groupData]);
+  };
+
+  const removeGroup = (id: string) => {
+    const updated = groupData.filter(g => g.id !== id);
+    saveGroups(updated);
+  };
+
+  const addCredential = (groupId: string, platform: string, username: string, password: string) => {
+    const updated = groupData.map(g =>
+      g.id === groupId
+        ? {
+            ...g,
+            credentials: [
+              ...g.credentials,
+              { id: Date.now().toString(), platform, username, password }
+            ]
+          }
+        : g
+    );
+    saveGroups(updated);
+  };
+
+  return { groupData, addGroup, removeGroup, addCredential };
+}
+
+
+
+export default function groupdata() {
+  const { groupData, addGroup, removeGroup } = useGroupData();
+
+  const handleAddGroup = () => {
+    if (!newGroupTitle.trim()) return; // prevent empty names
+    addGroup(newGroupTitle);
+    setNewGroupTitle("");
+    setShowGroupForm(false); // hide form after adding
+  };
+  const [newGroupTitle, setNewGroupTitle] = useState("");
+  const [showGroupForm, setShowGroupForm] = useState(false);
+  
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>ENSO</Text>
+      <Text style={{fontSize: 35, color: '#c337ff', textAlign: 'center',paddingBottom: 25, paddingTop: 25}}>Group Management</Text>
 
-      <Pressable onPress={() => router.push('/create')} style={styles.add}>
-        <FontAwesomeIcon icon={faPlus} size={60} color={"#c337ffff"} style={styles.icon} />
+      <Pressable onPress={() => setShowGroupForm(prev => !prev)} style={styles.add}>
+        <FontAwesomeIcon icon={faPlus} size={60} color={"#c337ff"} style={styles.icon} />
       </Pressable>
-
+      {showGroupForm && (
+      <View style={{ width: '80%', marginBottom: 20 }}>
+        <TextInput
+          placeholder="Enter group name"
+          value={newGroupTitle}
+          onChangeText={setNewGroupTitle}
+          style={{ backgroundColor: "#e0e0e0ff", padding: 10, marginVertical: 5 , borderRadius: 5}}
+        />
+        <Pressable
+          onPress={handleAddGroup}
+          style={{ backgroundColor: "#c337ff", padding: 10, marginTop: 5, borderRadius: 5, }}
+        >
+          <Text style={{ color: "white", textAlign: "center" }}>Create Group</Text>
+        </Pressable>
+      </View>
+    )}
       <FlatList
-        style={{ width: '100%', height: '70%' }}
+        style={{ width: '80%' }}
         data={groupData}
         renderItem={({ item }) => (
-          <GroupCard key={item.id} title={item.title} count={item.count} />
+          <View style={{ position: "relative", marginVertical: 10 }}>
+            {/* Delete button (X) */}
+            <Pressable 
+              onPress={() =>
+                Alert.alert( 
+                  "Delete Group",
+                  `Are you sure you want to delete "${item.title}"?`,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Delete", style: "destructive", onPress: () => removeGroup(item.id) }
+                  ]
+                )
+              }
+              style={{
+                position: "absolute",
+                top: 15,
+                left: 5,
+                backgroundColor: "#d72828ff",
+                borderRadius: 15,
+                width: 30,
+                height: 30,
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 10,
+              }}
+            >
+              <Text style={{ color: "white", fontWeight: "bold" }}>X</Text>
+            </Pressable>
+
+            {/* Group card itself */}
+            <Pressable onPress={() => router.push(`./group/${item.id}`)}>
+              <GroupCard title={item.title} count={item.credentials.length} />
+            </Pressable>
+          </View>
         )}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ alignItems: 'center', paddingBottom: 100 }}
       />
 
       <Footer />
@@ -51,18 +166,19 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     flex: 1,
     alignItems: 'center',
-    backgroundColor: '#2b2b2bff',
+    backgroundColor: '#252525ff',
     height: '100%',
     width: '100%',
     alignContent: 'center',
     display: 'flex',
     flexDirection: 'column',
     paddingTop: 50,
+    paddingBottom: 90,
     
   },
   title: {
     color: '#ffffff',
-    fontSize: 65,
+    fontSize: 50,
   },
   text:{
     textAlign: 'center',
@@ -92,7 +208,7 @@ const styles = StyleSheet.create({
   add: {
     position: 'absolute',       // make it float
     bottom: 90,                 // place it above the 75px footer
-    right: 20,                  // stick to bottom-right corner
+    right: 5,                  // stick to bottom-right corner
     backgroundColor: "rgba(195, 55, 255, 0.1)",
     backdropFilter: "blur(25px)",
     borderRadius: 50,
