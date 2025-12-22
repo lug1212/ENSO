@@ -1,6 +1,7 @@
 import GroupCard from '@/components/card';
 import { faPlus } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router'; // ✅ use expo-router import
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
@@ -32,7 +33,9 @@ export function useGroupData() {
       } else {
         // optional: preload defaults if nothing saved yet
         setGroupData([
-          { id: "1", title: "Social Media", credentials: [] },
+          { id: "1", title: "Social Media", credentials: [
+            { id: "1", platform: "Facebook", username: "john_doe", password: "securepassword"}
+          ] },
           { id: "2", title: "Work", credentials: [] },
         ]);
       }
@@ -73,8 +76,43 @@ export function useGroupData() {
     );
     saveGroups(updated);
   };
+    const removeCredential = async (groupId: string, credentialId: string) => {
+    // ask for biometrics or PIN
+    const result = await LocalAuthentication.authenticateAsync({
+      promptMessage: "Authenticate to remove credential",
+      fallbackLabel: "Use device PIN"
+    });
 
-  return { groupData, addGroup, removeGroup, addCredential };
+    if (result.success) {
+      const updated = groupData.map(g =>
+        g.id === groupId
+          ? {
+              ...g,
+              credentials: g.credentials.filter(c => c.id !== credentialId)
+            }
+          : g
+      );
+      saveGroups(updated);
+    } else {
+      console.log("Authentication failed. Credential not removed.");
+      Alert.alert("Authentication failed", "Credential was not removed.");
+    }
+  };
+  const editCredential = (groupId: string, credentialId: string, username: string, password: string) => {
+    const updated = groupData.map(g =>
+      g.id === groupId
+        ? {
+            ...g,
+            credentials: g.credentials.map(c =>
+              c.id === credentialId ? { ...c, username, password } : c
+            )
+          }
+        : g
+    );
+    saveGroups(updated);
+  };
+
+  return { groupData, addGroup, removeGroup, addCredential, removeCredential, editCredential };
 }
 
 
